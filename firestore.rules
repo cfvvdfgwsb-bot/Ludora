@@ -1,0 +1,78 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId}
+    // Fields:
+    //   - uid: string (required)
+    //   - displayName: string (required)
+    //   - photoURL: string (optional)
+    //   - createdAt: string (required)
+    //
+    // Collection: rooms
+    // Document ID: {roomId} (4 digits)
+    // Fields:
+    //   - id: string (required)
+    //   - hostId: string (required)
+    //   - status: string (required, enum: waiting, playing, finished)
+    //   - currentGame: string (required)
+    //   - players: map (required)
+    //   - gameState: map (optional)
+    //   - createdAt: string (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser() {
+      return hasRequiredFields(['uid', 'displayName', 'createdAt']) &&
+             request.resource.data.uid is string &&
+             request.resource.data.uid == request.auth.uid &&
+             request.resource.data.displayName is string &&
+             request.resource.data.displayName.size() < 100 &&
+             request.resource.data.createdAt is string;
+    }
+
+    function isValidRoom(roomId) {
+      return request.resource.data.id == roomId || !('id' in request.resource.data);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    
+    match /users/{userId} {
+      allow read: if isAuthenticated(); // Public profiles for multiplayer
+      allow create: if isOwner(userId) && isValidUser();
+      allow update: if isOwner(userId) && isValidUser();
+    }
+
+    match /rooms/{roomId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated() && resource.data.hostId == request.auth.uid;
+    }
+  }
+}
